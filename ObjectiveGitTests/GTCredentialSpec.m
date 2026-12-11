@@ -74,9 +74,9 @@ describe(@"+credentialWithUserName:error:", ^{
 
 describe(@"+credentialWithUserName:publicKeyString:privateKeyString:passphrase:error:", ^{
 	it(@"accepts an unencrypted openssh-key-v1 ed25519 key from memory", ^{
-		NSString *fixturesDirectory = [[@(__FILE__) stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"fixtures"];
-		NSString *privateKey = [NSString stringWithContentsOfFile:[fixturesDirectory stringByAppendingPathComponent:@"ed25519_memory"] encoding:NSUTF8StringEncoding error:NULL];
-		NSString *publicKey = [NSString stringWithContentsOfFile:[fixturesDirectory stringByAppendingPathComponent:@"ed25519_memory.pub"] encoding:NSUTF8StringEncoding error:NULL];
+		// Throwaway key pair generated with ssh-keygen -t ed25519 -N "" -C objective-git-test; not used anywhere else.
+		NSString *privateKey = @"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW\nQyNTUxOQAAACARP+laa9/ZqYV+rgRv6U8g6hTn2uDF573DVQ23Tw+GKwAAAJiksP/apLD/\n2gAAAAtzc2gtZWQyNTUxOQAAACARP+laa9/ZqYV+rgRv6U8g6hTn2uDF573DVQ23Tw+GKw\nAAAEAdKQVS/Ogn4L6fOJ6cxd6nde9z/ACK4C+GLpd4PU/i0BE/6Vpr39mphX6uBG/pTyDq\nFOfa4MXnvcNVDbdPD4YrAAAAEm9iamVjdGl2ZS1naXQtdGVzdAECAw==\n-----END OPENSSH PRIVATE KEY-----\n";
+		NSString *publicKey = @"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBE/6Vpr39mphX6uBG/pTyDqFOfa4MXnvcNVDbdPD4Yr objective-git-test\n";
 		expect(privateKey).to(beginWith(@"-----BEGIN OPENSSH PRIVATE KEY-----"));
 		expect(publicKey).notTo(beNil());
 
