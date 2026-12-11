@@ -17,9 +17,23 @@ typedef NS_ENUM(NSInteger, GTCredentialType) {
     GTCredentialTypeSSHCustom = GIT_CREDENTIAL_SSH_CUSTOM,
 };
 
+/// A bitmask of the credential types a remote operation will accept.
+/// See `git_credential_t`.
+typedef NS_OPTIONS(NSUInteger, GTCredentialTypes) {
+    GTCredentialTypesUserPassPlaintext = GIT_CREDENTIAL_USERPASS_PLAINTEXT,
+    GTCredentialTypesSSHKey = GIT_CREDENTIAL_SSH_KEY,
+    GTCredentialTypesSSHCustom = GIT_CREDENTIAL_SSH_CUSTOM,
+    GTCredentialTypesUsername = GIT_CREDENTIAL_USERNAME,
+    GTCredentialTypesSSHMemory = GIT_CREDENTIAL_SSH_MEMORY,
+};
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class GTCredential;
+
+/// The key under which a fetch, push or pull `NSError` carries the error a
+/// credential provider reported when it declined to provide credentials.
+extern NSString * const GTCredentialStopReasonErrorKey;
 
 /// The GTCredentialProvider acts as a proxy for GTCredential requests.
 ///
@@ -33,6 +47,21 @@ NS_ASSUME_NONNULL_BEGIN
 /// credentialBlock - a block that will be called when credentials are requested.
 ///                   Must not be nil.
 + (instancetype)providerWithBlock:(GTCredential * _Nullable(^)(GTCredentialType type, NSString *URL, NSString *userName))credentialBlock;
+
+/// Creates a provider from a block that receives the full allowed-types
+/// bitmask and can report why it is giving up.
+///
+/// credentialBlock - called when credentials are requested. Return nil to stop
+///                   authentication; optionally set `stopReason`, which is
+///                   attached to the resulting operation error under
+///                   `GTCredentialStopReasonErrorKey`. Must not be nil.
++ (instancetype)providerWithTypesBlock:(GTCredential * _Nullable(^)(GTCredentialTypes allowedTypes, NSString *URL, NSString * _Nullable userName, NSError * _Nullable * _Nullable stopReason))credentialBlock;
+
+/// Called when an operation requests credentials, with the full bitmask.
+///
+/// The default implementation calls the block passed to
+/// `providerWithTypesBlock:`, or falls back to `credentialForType:URL:userName:`.
+- (GTCredential * _Nullable)credentialForTypes:(GTCredentialTypes)types URL:(NSString * _Nullable)URL userName:(NSString * _Nullable)userName stopReason:(NSError * _Nullable * _Nullable)stopReason;
 
 /// Default credential provider method.
 ///
@@ -61,6 +90,14 @@ NS_ASSUME_NONNULL_BEGIN
 ///
 /// Return a new GTCredential instance, or nil if an error occurred
 + (instancetype _Nullable)credentialWithUserName:(NSString *)userName password:(NSString *)password error:(NSError **)error;
+
+/// Create a username-only credential (used when a server asks for the user name first).
+///
+/// userName - The username to authenticate as.
+/// error    - If not NULL, set to any errors that occur.
+///
+/// Return a new GTCredential instance, or nil if an error occurred
++ (instancetype _Nullable)credentialWithUserName:(NSString *)userName error:(NSError **)error;
 
 /// Create a credential object from a SSH keyfile
 ///

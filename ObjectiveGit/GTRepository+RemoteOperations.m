@@ -67,6 +67,14 @@ int GTRemotePushTransferProgressCallback(unsigned int current, unsigned int tota
 	return (stop == YES ? GIT_EUSER : 0);
 }
 
+static NSError *GTRemoteErrorByAttachingStopReason(NSError *error, GTCredentialAcquireCallbackInfo *info) {
+	if (info->stopReason == nil) return error;
+
+	NSMutableDictionary *userInfo = [error.userInfo mutableCopy] ?: [NSMutableDictionary dictionary];
+	userInfo[GTCredentialStopReasonErrorKey] = info->stopReason;
+	return [NSError errorWithDomain:error.domain code:error.code userInfo:userInfo];
+}
+
 #pragma mark - Fetch
 
 - (BOOL)fetchRemote:(GTRemote *)remote withOptions:(NSDictionary *)options error:(NSError **)error progress:(GTRemoteFetchTransferProgressBlock)progressBlock {
@@ -104,7 +112,7 @@ int GTRemotePushTransferProgressCallback(unsigned int current, unsigned int tota
 
 	gitError = git_remote_fetch(remote.git_remote, &refspecs, &fetchOptions, reflog_message.UTF8String);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Failed to fetch from remote"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Failed to fetch from remote"], &connectionInfo.credProvider);
 		return NO;
 	}
 
@@ -278,7 +286,7 @@ int GTFetchHeadEntriesCallback(const char *ref_name, const char *remote_url, con
 
 	gitError = git_remote_connect(remote.git_remote, GIT_DIRECTION_PUSH, &remote_callbacks, NULL, NULL);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Failed to connect remote"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Failed to connect remote"], &connectionInfo.credProvider);
 		return NO;
 	}
 	@onExit {
@@ -299,7 +307,7 @@ int GTFetchHeadEntriesCallback(const char *ref_name, const char *remote_url, con
 
 	gitError = git_remote_upload(remote.git_remote, &git_refspecs, &push_options);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Push upload to remote failed"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Push upload to remote failed"], &connectionInfo.credProvider);
 		return NO;
 	}
 
