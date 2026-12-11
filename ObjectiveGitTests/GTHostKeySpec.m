@@ -9,8 +9,56 @@
 
 #import "GTHostKey+Private.h"
 #import "git2/cert.h"
+#import "git2/common.h"
 #import "git2/errors.h"
 #import "QuickSpec+GTFixtures.h"
+
+#import <arpa/inet.h>
+#import <netinet/in.h>
+#import <sys/socket.h>
+
+/// Runs a tool to completion; returns its standard output, or nil when it fails.
+static NSString *GTRunTool(NSString *path, NSArray<NSString *> *arguments) {
+	NSTask *task = [[NSTask alloc] init];
+	task.executableURL = [NSURL fileURLWithPath:path];
+	task.arguments = arguments;
+	NSPipe *output = [NSPipe pipe];
+	task.standardOutput = output;
+	task.standardError = [NSFileHandle fileHandleWithNullDevice];
+	if (![task launchAndReturnError:NULL]) return nil;
+	NSData *data = [output.fileHandleForReading readDataToEndOfFile];
+	[task waitUntilExit];
+	if (task.terminationStatus != 0) return nil;
+	return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+
+static struct sockaddr_in GTLoopbackAddress(in_port_t port) {
+	struct sockaddr_in address;
+	memset(&address, 0, sizeof(address));
+	address.sin_len = sizeof(address);
+	address.sin_family = AF_INET;
+	address.sin_port = htons(port);
+	address.sin_addr.s_addr = inet_addr("127.0.0.1");
+	return address;
+}
+
+static in_port_t GTFreeLoopbackPort(void) {
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	struct sockaddr_in address = GTLoopbackAddress(0);
+	bind(fd, (struct sockaddr *)&address, sizeof(address));
+	socklen_t length = sizeof(address);
+	getsockname(fd, (struct sockaddr *)&address, &length);
+	close(fd);
+	return ntohs(address.sin_port);
+}
+
+static BOOL GTAcceptsLoopbackConnection(in_port_t port) {
+	int fd = socket(AF_INET, SOCK_STREAM, 0);
+	struct sockaddr_in address = GTLoopbackAddress(port);
+	BOOL connected = connect(fd, (struct sockaddr *)&address, sizeof(address)) == 0;
+	close(fd);
+	return connected;
+}
 
 static git_cert_hostkey GTSynthesizedHostKeyCert(git_cert_ssh_raw_type_t rawType, const char *rawBytes, size_t rawLength, unsigned char sha256Fill) {
 	git_cert_hostkey cert;
@@ -234,6 +282,89 @@ describe(@"URL host and port parsing", ^{
 
 	it(@"parses bracketed IPv6 hosts", ^{
 		expectParse(@"ssh://git@[::1]:2200/repo.git", @"::1", 2200);
+	});
+});
+
+// libgit2 (>= 1.7) asks libssh2 for the host key types `$HOME/.ssh/known_hosts` lists for the
+// host; without an entry libssh2's own order applies, which puts ECDSA before ed25519. Gitonium
+// relies on both behaviours, so they are pinned here against a real sshd offering three host keys.
+describe(@"host key algorithm negotiation", ^{
+	__block NSURL *serverDirectory;
+	__block NSTask *sshd;
+	__block in_port_t port;
+	__block NSString *ed25519PublicKeyLine;
+	__block GTRepository *repository;
+
+	beforeEach(^{
+		expect(@([NSFileManager.defaultManager isExecutableFileAtPath:@"/usr/sbin/sshd"])).to(beTrue());
+		serverDirectory = [self.tempDirectoryFileURL URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+		[NSFileManager.defaultManager createDirectoryAtURL:serverDirectory withIntermediateDirectories:YES attributes:nil error:NULL];
+
+		NSMutableString *configuration = [NSMutableString string];
+		for (NSString *keyType in @[ @"ed25519", @"ecdsa", @"rsa" ]) {
+			NSString *keyPath = [serverDirectory URLByAppendingPathComponent:[@"host_" stringByAppendingString:keyType]].path;
+			expect(GTRunTool(@"/usr/bin/ssh-keygen", @[ @"-q", @"-t", keyType, @"-N", @"", @"-f", keyPath ])).notTo(beNil());
+			[configuration appendFormat:@"HostKey %@\n", keyPath];
+		}
+		NSString *ed25519PublicKey = [NSString stringWithContentsOfFile:[serverDirectory URLByAppendingPathComponent:@"host_ed25519.pub"].path encoding:NSUTF8StringEncoding error:NULL];
+		NSArray<NSString *> *fields = [ed25519PublicKey componentsSeparatedByString:@" "];
+		ed25519PublicKeyLine = [NSString stringWithFormat:@"%@ %@", fields[0], fields[1]];
+
+		[configuration appendFormat:@"PidFile %@\n", [serverDirectory URLByAppendingPathComponent:@"sshd.pid"].path];
+		[configuration appendString:@"ListenAddress 127.0.0.1\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nStrictModes no\n"];
+		NSString *configurationPath = [serverDirectory URLByAppendingPathComponent:@"sshd_config"].path;
+		[configuration writeToFile:configurationPath atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+
+		port = GTFreeLoopbackPort();
+		sshd = [[NSTask alloc] init];
+		sshd.executableURL = [NSURL fileURLWithPath:@"/usr/sbin/sshd"];
+		sshd.arguments = @[ @"-D", @"-e", @"-f", configurationPath, @"-p", [NSString stringWithFormat:@"%d", port] ];
+		sshd.standardError = [NSFileHandle fileHandleWithNullDevice];
+		expect(@([sshd launchAndReturnError:NULL])).to(beTrue());
+		NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+		while (!GTAcceptsLoopbackConnection(port) && sshd.running && deadline.timeIntervalSinceNow > 0) {
+			[NSThread sleepForTimeInterval:0.05];
+		}
+
+		repository = self.testAppFixtureRepository;
+	});
+
+	afterEach(^{
+		[sshd terminate];
+		[sshd waitUntilExit];
+		// Back to the home directory libgit2 guesses itself.
+		git_libgit2_opts(GIT_OPT_SET_HOMEDIR, NULL);
+	});
+
+	NSString * (^negotiatedKeyType)(void) = ^NSString *{
+		NSString *URLString = [NSString stringWithFormat:@"ssh://%@@127.0.0.1:%d/nonexistent.git", NSUserName(), port];
+		GTRemote *remote = [GTRemote createRemoteWithName:NSUUID.UUID.UUIDString URLString:URLString inRepository:repository error:NULL];
+		__block NSString *keyType = nil;
+		BOOL (^check)(GTHostKey *) = ^BOOL(GTHostKey *hostKey) {
+			keyType = hostKey.keyType;
+			return NO;
+		};
+		[repository fetchRemote:remote withOptions:@{ GTRepositoryRemoteOptionsCertificateCheck: check } error:NULL progress:nil];
+		return keyType;
+	};
+
+	it(@"gets an ECDSA key when known_hosts has nothing for the host", ^{
+		NSURL *home = [serverDirectory URLByAppendingPathComponent:@"empty-home"];
+		[NSFileManager.defaultManager createDirectoryAtURL:home withIntermediateDirectories:YES attributes:nil error:NULL];
+		expect(@(git_libgit2_opts(GIT_OPT_SET_HOMEDIR, home.fileSystemRepresentation))).to(equal(@0));
+
+		expect(negotiatedKeyType()).to(equal(@"ecdsa-sha2-nistp256"));
+	});
+
+	it(@"gets the key type known_hosts lists for the host", ^{
+		NSURL *home = [serverDirectory URLByAppendingPathComponent:@"home"];
+		NSURL *sshDirectory = [home URLByAppendingPathComponent:@".ssh"];
+		[NSFileManager.defaultManager createDirectoryAtURL:sshDirectory withIntermediateDirectories:YES attributes:nil error:NULL];
+		NSString *knownHosts = [NSString stringWithFormat:@"[127.0.0.1]:%d %@\n", port, ed25519PublicKeyLine];
+		[knownHosts writeToURL:[sshDirectory URLByAppendingPathComponent:@"known_hosts"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+		expect(@(git_libgit2_opts(GIT_OPT_SET_HOMEDIR, home.fileSystemRepresentation))).to(equal(@0));
+
+		expect(negotiatedKeyType()).to(equal(@"ssh-ed25519"));
 	});
 });
 
