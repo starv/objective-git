@@ -1,0 +1,154 @@
+//
+//  GTHostKeySpec.m
+//  ObjectiveGitFramework
+//
+
+@import ObjectiveGit;
+@import Nimble;
+@import Quick;
+
+#import "GTHostKey+Private.h"
+#import "git2/cert.h"
+#import "git2/errors.h"
+
+static git_cert_hostkey GTSynthesizedHostKeyCert(git_cert_ssh_raw_type_t rawType, const char *rawBytes, size_t rawLength, unsigned char sha256Fill) {
+	git_cert_hostkey cert;
+	memset(&cert, 0, sizeof(cert));
+	cert.parent.cert_type = GIT_CERT_HOSTKEY_LIBSSH2;
+	cert.type = (git_cert_ssh_t)(GIT_CERT_SSH_RAW | GIT_CERT_SSH_SHA256);
+	cert.raw_type = rawType;
+	cert.hostkey = rawBytes;
+	cert.hostkey_len = rawLength;
+	memset(cert.hash_sha256, sha256Fill, sizeof(cert.hash_sha256));
+	return cert;
+}
+
+QuickSpecBegin(GTHostKeySpec)
+
+describe(@"GTRemoteCallbacksForOptions", ^{
+	it(@"does not install a callback without the option", ^{
+		GTRemoteConnectionInfo info = {};
+		git_remote_callbacks callbacks = GTRemoteCallbacksForOptions(@{}, &info);
+		expect(@(callbacks.certificate_check == NULL)).to(beTrue());
+
+		callbacks = GTRemoteCallbacksForOptions(nil, &info);
+		expect(@(callbacks.certificate_check == NULL)).to(beTrue());
+	});
+
+	it(@"installs the callback when the option is present", ^{
+		GTRemoteConnectionInfo info = {};
+		BOOL (^check)(GTHostKey *) = ^BOOL(GTHostKey *hostKey) { return YES; };
+		git_remote_callbacks callbacks = GTRemoteCallbacksForOptions(@{ GTRepositoryRemoteOptionsCertificateCheck: check }, &info);
+		expect(@(callbacks.certificate_check == NULL)).to(beFalse());
+		expect(@(callbacks.certificate_check == GTRemoteCertificateCheckCallback)).to(beTrue());
+		info.URLString = @"marker";
+		expect(((GTRemoteConnectionInfo *)callbacks.payload)->URLString).to(equal(@"marker"));
+	});
+});
+
+describe(@"certificate check callback", ^{
+	it(@"passes through non-SSH certs without calling the block", ^{
+		__block BOOL blockCalled = NO;
+		GTRemoteConnectionInfo info = {};
+		info.certificateCheckBlock = ^BOOL(GTHostKey *hostKey) {
+			blockCalled = YES;
+			return YES;
+		};
+		git_cert x509Cert = { .cert_type = GIT_CERT_X509 };
+
+		int result = GTRemoteCertificateCheckCallback(&x509Cert, 0, "example.com", &info);
+
+		expect(@(result)).to(equal(@(GIT_PASSTHROUGH)));
+		expect(@(blockCalled)).to(beFalse());
+	});
+
+	it(@"maps an SSH host key and allows it on YES", ^{
+		const char rawBytes[] = { 1, 2, 3, 4, 5 };
+		git_cert_hostkey cert = GTSynthesizedHostKeyCert(GIT_CERT_SSH_RAW_TYPE_KEY_ED25519, rawBytes, sizeof(rawBytes), 0xAB);
+
+		__block GTHostKey *received = nil;
+		GTRemoteConnectionInfo info = {};
+		info.URLString = @"git@github.com:owner/repo.git";
+		info.certificateCheckBlock = ^BOOL(GTHostKey *hostKey) {
+			received = hostKey;
+			return YES;
+		};
+
+		int result = GTRemoteCertificateCheckCallback(&cert.parent, 0, "github.com", &info);
+
+		expect(@(result)).to(equal(@0));
+		expect(received.keyType).to(equal(@"ssh-ed25519"));
+		expect(received.rawKey).to(equal([NSData dataWithBytes:rawBytes length:sizeof(rawBytes)]));
+		expect(@(received.sha256.length)).to(equal(@32));
+		unsigned char expectedHash[32];
+		memset(expectedHash, 0xAB, sizeof(expectedHash));
+		expect(received.sha256).to(equal([NSData dataWithBytes:expectedHash length:32]));
+		expect(received.host).to(equal(@"github.com"));
+		expect(@(received.port)).to(equal(@22));
+	});
+
+	it(@"fails with GIT_ECERTIFICATE on NO and records the host key", ^{
+		const char rawBytes[] = { 9, 9 };
+		git_cert_hostkey cert = GTSynthesizedHostKeyCert(GIT_CERT_SSH_RAW_TYPE_RSA, rawBytes, sizeof(rawBytes), 0x01);
+
+		GTRemoteConnectionInfo info = {};
+		info.URLString = @"ssh://git@example.com:2222/repo.git";
+		info.certificateCheckBlock = ^BOOL(GTHostKey *hostKey) { return NO; };
+
+		int result = GTRemoteCertificateCheckCallback(&cert.parent, 0, "example.com", &info);
+
+		expect(@(result)).to(equal(@(GIT_ECERTIFICATE)));
+		expect(info.rejectedHostKey).notTo(beNil());
+		expect(info.rejectedHostKey.keyType).to(equal(@"ssh-rsa"));
+		expect(info.rejectedHostKey.host).to(equal(@"example.com"));
+		expect(@(info.rejectedHostKey.port)).to(equal(@2222));
+	});
+
+	it(@"fails closed when no block is set", ^{
+		const char rawBytes[] = { 1 };
+		git_cert_hostkey cert = GTSynthesizedHostKeyCert(GIT_CERT_SSH_RAW_TYPE_DSS, rawBytes, sizeof(rawBytes), 0);
+		GTRemoteConnectionInfo info = {};
+
+		int result = GTRemoteCertificateCheckCallback(&cert.parent, 0, "example.com", &info);
+
+		expect(@(result)).to(equal(@(GIT_ECERTIFICATE)));
+	});
+});
+
+describe(@"key type mapping", ^{
+	it(@"maps every raw type to its OpenSSH name", ^{
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_RSA)).to(equal(@"ssh-rsa"));
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_DSS)).to(equal(@"ssh-dss"));
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_KEY_ECDSA_256)).to(equal(@"ecdsa-sha2-nistp256"));
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_KEY_ECDSA_384)).to(equal(@"ecdsa-sha2-nistp384"));
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_KEY_ECDSA_521)).to(equal(@"ecdsa-sha2-nistp521"));
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_KEY_ED25519)).to(equal(@"ssh-ed25519"));
+		expect(GTHostKeyTypeNameForRawType(GIT_CERT_SSH_RAW_TYPE_UNKNOWN)).to(equal(@"unknown"));
+	});
+});
+
+describe(@"URL host and port parsing", ^{
+	void (^expectParse)(NSString *, NSString *, NSInteger) = ^(NSString *url, NSString *host, NSInteger port) {
+		NSString *parsedHost = nil;
+		NSInteger parsedPort = 0;
+		GTHostKeyParseHostAndPort(url, &parsedHost, &parsedPort);
+		expect(parsedHost).to(equal(host));
+		expect(@(parsedPort)).to(equal(@(port)));
+	};
+
+	it(@"parses scp-style URLs", ^{
+		expectParse(@"git@github.com:owner/repo.git", @"github.com", 22);
+		expectParse(@"github.com:owner/repo.git", @"github.com", 22);
+	});
+
+	it(@"parses ssh:// URLs with and without ports", ^{
+		expectParse(@"ssh://git@example.com:2222/owner/repo.git", @"example.com", 2222);
+		expectParse(@"ssh://example.com/owner/repo.git", @"example.com", 22);
+	});
+
+	it(@"parses bracketed IPv6 hosts", ^{
+		expectParse(@"ssh://git@[::1]:2200/repo.git", @"::1", 2200);
+	});
+});
+
+QuickSpecEnd

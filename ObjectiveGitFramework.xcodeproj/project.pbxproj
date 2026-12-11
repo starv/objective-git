@@ -76,6 +76,7 @@
 		30FDC07F16835A8100654BF0 /* GTDiffLine.h in Headers */ = {isa = PBXBuildFile; fileRef = 30FDC07D16835A8100654BF0 /* GTDiffLine.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		30FDC08116835A8100654BF0 /* GTDiffLine.m in Sources */ = {isa = PBXBuildFile; fileRef = 30FDC07E16835A8100654BF0 /* GTDiffLine.m */; };
 		3E2A306A2FE672FE727A4DE7 /* GTWorktree.h in Headers */ = {isa = PBXBuildFile; fileRef = CC6EE50793EF239B747A5095 /* GTWorktree.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		A20500000000000000000000 /* GTHostKey.h in Headers */ = {isa = PBXBuildFile; fileRef = A20100000000000000000000 /* GTHostKey.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		4D123240178E009E0048F785 /* GTRepositoryCommittingSpec.m in Sources */ = {isa = PBXBuildFile; fileRef = 4D12323F178E009E0048F785 /* GTRepositoryCommittingSpec.m */; };
 		4D1C40D8182C006D00BE2960 /* GTBlobSpec.m in Sources */ = {isa = PBXBuildFile; fileRef = 4D1C40D7182C006D00BE2960 /* GTBlobSpec.m */; };
 		4D79C0EE17DF9F4D00997DE4 /* GTCredential.h in Headers */ = {isa = PBXBuildFile; fileRef = 4D79C0EC17DF9F4D00997DE4 /* GTCredential.h */; settings = {ATTRIBUTES = (Public, ); }; };
@@ -90,6 +91,7 @@
 		4DFFB15B183AA8D600D1565E /* GTRepository+RemoteOperations.h in Headers */ = {isa = PBXBuildFile; fileRef = 4DFFB159183AA8D600D1565E /* GTRepository+RemoteOperations.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		4DFFB15C183AA8D600D1565E /* GTRepository+RemoteOperations.m in Sources */ = {isa = PBXBuildFile; fileRef = 4DFFB15A183AA8D600D1565E /* GTRepository+RemoteOperations.m */; };
 		512D0215A50619479C4790A1 /* GTWorktree.m in Sources */ = {isa = PBXBuildFile; fileRef = 6658B6902B3583AB21F2D6A1 /* GTWorktree.m */; };
+		A20600000000000000000000 /* GTHostKey.m in Sources */ = {isa = PBXBuildFile; fileRef = A20200000000000000000000 /* GTHostKey.m */; };
 		55C8055013861FE7004DCB0F /* GTObjectDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 55C8054D13861F34004DCB0F /* GTObjectDatabase.m */; };
 		55C8057A13875578004DCB0F /* NSString+Git.m in Sources */ = {isa = PBXBuildFile; fileRef = 55C8057313874CDF004DCB0F /* NSString+Git.m */; };
 		55C8057D13875C11004DCB0F /* NSData+Git.h in Headers */ = {isa = PBXBuildFile; fileRef = BD6C2266131459E700992935 /* NSData+Git.h */; settings = {ATTRIBUTES = (Public, ); }; };
@@ -174,6 +176,7 @@
 		BDFAF9CA131C1868000508BC /* GTIndexEntry.m in Sources */ = {isa = PBXBuildFile; fileRef = BDFAF9C8131C1868000508BC /* GTIndexEntry.m */; };
 		BFA65600D966B058E1756784 /* GTRepository+Worktree.m in Sources */ = {isa = PBXBuildFile; fileRef = F47742419DDB3872753A1CB8 /* GTRepository+Worktree.m */; };
 		C2CD242885E26ABCC713DBD9 /* GTWorktreeSpec.m in Sources */ = {isa = PBXBuildFile; fileRef = 5541317BF12E551EA57E795D /* GTWorktreeSpec.m */; };
+		A20700000000000000000000 /* GTHostKeySpec.m in Sources */ = {isa = PBXBuildFile; fileRef = A20400000000000000000000 /* GTHostKeySpec.m */; };
 		D00F6816175D373C004DB9D6 /* GTReferenceSpec.m in Sources */ = {isa = PBXBuildFile; fileRef = D00F6815175D373C004DB9D6 /* GTReferenceSpec.m */; };
 		D015F7CA17F695E800AD5E1F /* GTRepository+Stashing.h in Headers */ = {isa = PBXBuildFile; fileRef = D015F7C817F695E800AD5E1F /* GTRepository+Stashing.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		D015F7CC17F695E800AD5E1F /* GTRepository+Stashing.m in Sources */ = {isa = PBXBuildFile; fileRef = D015F7C917F695E800AD5E1F /* GTRepository+Stashing.m */; };
@@ -597,6 +600,10 @@
 		BDFAF9C7131C1868000508BC /* GTIndexEntry.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = GTIndexEntry.h; sourceTree = "<group>"; };
 		BDFAF9C8131C1868000508BC /* GTIndexEntry.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; lineEnding = 0; path = GTIndexEntry.m; sourceTree = "<group>"; xcLanguageSpecificationIdentifier = xcode.lang.objc; };
 		CC6EE50793EF239B747A5095 /* GTWorktree.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = GTWorktree.h; sourceTree = "<group>"; };
+		A20100000000000000000000 /* GTHostKey.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = GTHostKey.h; sourceTree = "<group>"; };
+		A20200000000000000000000 /* GTHostKey.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = GTHostKey.m; sourceTree = "<group>"; };
+		A20300000000000000000000 /* GTHostKey+Private.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = "GTHostKey+Private.h"; sourceTree = "<group>"; };
+		A20400000000000000000000 /* GTHostKeySpec.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = GTHostKeySpec.m; sourceTree = "<group>"; };
 		D00F6815175D373C004DB9D6 /* GTReferenceSpec.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GTReferenceSpec.m; sourceTree = "<group>"; };
 		D015F7C817F695E800AD5E1F /* GTRepository+Stashing.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "GTRepository+Stashing.h"; sourceTree = "<group>"; };
 		D015F7C917F695E800AD5E1F /* GTRepository+Stashing.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "GTRepository+Stashing.m"; sourceTree = "<group>"; };
@@ -899,6 +906,7 @@
 				88F05A7616011E5400B7AD1D /* Supporting Files */,
 				8CA1EBC1DE868277207D25DD /* GTCredentialSpec.m */,
 				5541317BF12E551EA57E795D /* GTWorktreeSpec.m */,
+				A20400000000000000000000 /* GTHostKeySpec.m */,
 				00DC3DC8D5E2B19A142E86FD /* GTRepository+WorktreeSpec.m */,
 			);
 			path = ObjectiveGitTests;
@@ -1016,6 +1024,9 @@
 				4DC55AE41AD859AD0032563C /* GTCheckoutOptions.m */,
 				CC6EE50793EF239B747A5095 /* GTWorktree.h */,
 				6658B6902B3583AB21F2D6A1 /* GTWorktree.m */,
+				A20100000000000000000000 /* GTHostKey.h */,
+				A20200000000000000000000 /* GTHostKey.m */,
+				A20300000000000000000000 /* GTHostKey+Private.h */,
 				0F51051BC14F8525155FEDC0 /* GTRepository+Worktree.h */,
 				F47742419DDB3872753A1CB8 /* GTRepository+Worktree.m */,
 			);
@@ -1158,6 +1169,7 @@
 				F964D5F11CE9D9B200F1D8DD /* GTNote.h in Headers */,
 				4D79C0EE17DF9F4D00997DE4 /* GTCredential.h in Headers */,
 				3E2A306A2FE672FE727A4DE7 /* GTWorktree.h in Headers */,
+				A20500000000000000000000 /* GTHostKey.h in Headers */,
 				2D22C22BDDEF2D7FEF3C2CB1 /* GTRepository+Worktree.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1592,6 +1604,7 @@
 				4D123240178E009E0048F785 /* GTRepositoryCommittingSpec.m in Sources */,
 				7F21B9E4D4383C24C818646C /* GTCredentialSpec.m in Sources */,
 				C2CD242885E26ABCC713DBD9 /* GTWorktreeSpec.m in Sources */,
+				A20700000000000000000000 /* GTHostKeySpec.m in Sources */,
 				30E130C953898304D4820DDD /* GTRepository+WorktreeSpec.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1656,6 +1669,7 @@
 				D09C2E381755F16200065E36 /* GTSubmodule.m in Sources */,
 				4D79C0EF17DF9F4D00997DE4 /* GTCredential.m in Sources */,
 				512D0215A50619479C4790A1 /* GTWorktree.m in Sources */,
+				A20600000000000000000000 /* GTHostKey.m in Sources */,
 				BFA65600D966B058E1756784 /* GTRepository+Worktree.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
