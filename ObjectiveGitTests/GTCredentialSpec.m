@@ -72,4 +72,21 @@ describe(@"+credentialWithUserName:error:", ^{
 	});
 });
 
+describe(@"+credentialWithUserName:publicKeyString:privateKeyString:passphrase:error:", ^{
+	it(@"accepts an unencrypted openssh-key-v1 ed25519 key from memory", ^{
+		NSString *fixturesDirectory = [[@(__FILE__) stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"fixtures"];
+		NSString *privateKey = [NSString stringWithContentsOfFile:[fixturesDirectory stringByAppendingPathComponent:@"ed25519_memory"] encoding:NSUTF8StringEncoding error:NULL];
+		NSString *publicKey = [NSString stringWithContentsOfFile:[fixturesDirectory stringByAppendingPathComponent:@"ed25519_memory.pub"] encoding:NSUTF8StringEncoding error:NULL];
+		expect(privateKey).to(beginWith(@"-----BEGIN OPENSSH PRIVATE KEY-----"));
+		expect(publicKey).notTo(beNil());
+
+		NSError *error = nil;
+		GTCredential *credential = [GTCredential credentialWithUserName:@"git" publicKeyString:publicKey privateKeyString:privateKey passphrase:@"" error:&error];
+
+		expect(credential).notTo(beNil());
+		expect(error).to(beNil());
+		expect(@(credential.git_cred->credtype)).to(equal(@(GIT_CREDENTIAL_SSH_MEMORY)));
+	});
+});
+
 QuickSpecEnd
