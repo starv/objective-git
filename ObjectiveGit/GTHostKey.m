@@ -48,6 +48,16 @@ NSString *GTHostKeyTypeNameForRawType(git_cert_ssh_raw_type_t rawType) {
 
 static NSInteger const GTHostKeyDefaultSSHPort = 22;
 
+/// Parses a port like libgit2's default handling: strictly numeric and in
+/// range, otherwise the default SSH port.
+static NSInteger GTHostKeyPortFromString(NSString *portString) {
+	if (portString.length == 0 || portString.length > 5) return GTHostKeyDefaultSSHPort;
+	NSCharacterSet *nonDigits = [[NSCharacterSet decimalDigitCharacterSet] invertedSet];
+	if ([portString rangeOfCharacterFromSet:nonDigits].location != NSNotFound) return GTHostKeyDefaultSSHPort;
+	NSInteger port = portString.integerValue;
+	return (port > 0 && port <= 65535) ? port : GTHostKeyDefaultSSHPort;
+}
+
 static void GTHostKeySplitHostAndPort(NSString *authority, NSString **host, NSInteger *port) {
 	// Strip any user info.
 	NSRange at = [authority rangeOfString:@"@" options:NSBackwardsSearch];
@@ -59,7 +69,7 @@ static void GTHostKeySplitHostAndPort(NSString *authority, NSString **host, NSIn
 		if (close.location != NSNotFound) {
 			*host = [authority substringWithRange:NSMakeRange(1, close.location - 1)];
 			NSString *rest = [authority substringFromIndex:NSMaxRange(close)];
-			if ([rest hasPrefix:@":"] && rest.length > 1) *port = [[rest substringFromIndex:1] integerValue];
+			if ([rest hasPrefix:@":"]) *port = GTHostKeyPortFromString([rest substringFromIndex:1]);
 			return;
 		}
 	}
@@ -67,11 +77,72 @@ static void GTHostKeySplitHostAndPort(NSString *authority, NSString **host, NSIn
 	NSRange colon = [authority rangeOfString:@":" options:NSBackwardsSearch];
 	if (colon.location != NSNotFound) {
 		*host = [authority substringToIndex:colon.location];
-		NSInteger parsedPort = [[authority substringFromIndex:NSMaxRange(colon)] integerValue];
-		if (parsedPort > 0) *port = parsedPort;
+		*port = GTHostKeyPortFromString([authority substringFromIndex:NSMaxRange(colon)]);
 	} else {
 		*host = authority;
 	}
+}
+
+/// Handles the scp forms libgit2 accepts: `[user@]host:path`,
+/// `[user@][ipv6]:path` and the bracketed `[user@host:port]:path`.
+static void GTHostKeyParseSCPHostAndPort(NSString *URLString, NSString **host, NSInteger *port) {
+	*port = GTHostKeyDefaultSSHPort;
+
+	if ([URLString hasPrefix:@"["]) {
+		NSString *inside = [URLString substringFromIndex:1];
+		NSRange at = [inside rangeOfString:@"@"];
+		NSRange firstColon = [inside rangeOfString:@":"];
+		NSString *hostPart = (at.location != NSNotFound && (firstColon.location == NSNotFound || at.location < firstColon.location)) ? [inside substringFromIndex:NSMaxRange(at)] : inside;
+
+		if ([hostPart hasPrefix:@"["]) {
+			// [user@[ipv6]:port]:path
+			NSRange close = [hostPart rangeOfString:@"]"];
+			if (close.location != NSNotFound) {
+				*host = [hostPart substringWithRange:NSMakeRange(1, close.location - 1)];
+				NSString *rest = [hostPart substringFromIndex:NSMaxRange(close)];
+				if ([rest hasPrefix:@":"]) {
+					NSRange end = [rest rangeOfString:@"]"];
+					if (end.location != NSNotFound) *port = GTHostKeyPortFromString([rest substringWithRange:NSMakeRange(1, end.location - 1)]);
+				}
+				return;
+			}
+		}
+
+		NSRange bracketEnd = [hostPart rangeOfString:@"]"];
+		if (bracketEnd.location != NSNotFound) {
+			NSString *hostAndPort = [hostPart substringToIndex:bracketEnd.location];
+			NSRange colon = [hostAndPort rangeOfString:@":"];
+			if (colon.location != NSNotFound) {
+				// Not a bare IPv6 literal: [host:port]:path
+				if ([hostAndPort rangeOfString:@":" options:0 range:NSMakeRange(NSMaxRange(colon), hostAndPort.length - NSMaxRange(colon))].location == NSNotFound) {
+					*host = [hostAndPort substringToIndex:colon.location];
+					*port = GTHostKeyPortFromString([hostAndPort substringFromIndex:NSMaxRange(colon)]);
+					return;
+				}
+				// [::1]:path, an IPv6 literal.
+				*host = hostAndPort;
+				return;
+			}
+			*host = hostAndPort;
+			return;
+		}
+	}
+
+	NSString *remainder = URLString;
+	NSRange userEnd = [remainder rangeOfString:@"@"];
+	NSRange firstColon = [remainder rangeOfString:@":"];
+	if (userEnd.location != NSNotFound && (firstColon.location == NSNotFound || userEnd.location < firstColon.location)) {
+		remainder = [remainder substringFromIndex:NSMaxRange(userEnd)];
+	}
+	if ([remainder hasPrefix:@"["]) {
+		NSRange close = [remainder rangeOfString:@"]"];
+		if (close.location != NSNotFound) {
+			*host = [remainder substringWithRange:NSMakeRange(1, close.location - 1)];
+			return;
+		}
+	}
+	NSRange colon = [remainder rangeOfString:@":"];
+	*host = colon.location == NSNotFound ? remainder : [remainder substringToIndex:colon.location];
 }
 
 void GTHostKeyParseHostAndPort(NSString *URLString, NSString **host, NSInteger *port) {
@@ -88,11 +159,7 @@ void GTHostKeyParseHostAndPort(NSString *URLString, NSString **host, NSInteger *
 		return;
 	}
 
-	// scp-style: [user@]host:path. The port is always the default.
-	NSRange colon = [URLString rangeOfString:@":"];
-	NSString *authority = colon.location == NSNotFound ? URLString : [URLString substringToIndex:colon.location];
-	NSRange at = [authority rangeOfString:@"@" options:NSBackwardsSearch];
-	*host = at.location == NSNotFound ? authority : [authority substringFromIndex:NSMaxRange(at)];
+	GTHostKeyParseSCPHostAndPort(URLString, host, port);
 }
 
 NSString *GTRemoteFetchURLString(git_remote *remote) {
@@ -123,7 +190,9 @@ int GTRemoteCertificateCheckCallback(git_cert *cert, int valid, const char *host
 	NSString *urlHost = nil;
 	NSInteger port = GTHostKeyDefaultSSHPort;
 	GTHostKeyParseHostAndPort(info->URLString, &urlHost, &port);
-	NSString *hostName = urlHost ?: (host != NULL ? @(host) : @"");
+	// libgit2's host argument is authoritative for the host contacted; only
+	// the port is taken from the URL.
+	NSString *hostName = host != NULL ? @(host) : (urlHost ?: @"");
 
 	GTHostKey *hostKey = [[GTHostKey alloc] initWithKeyType:GTHostKeyTypeNameForRawType(sshCert->raw_type)
 													 rawKey:[NSData dataWithBytes:sshCert->hostkey length:sshCert->hostkey_len]

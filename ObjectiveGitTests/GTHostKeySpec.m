@@ -87,6 +87,20 @@ describe(@"certificate check callback", ^{
 		expect(@(received.port)).to(equal(@22));
 	});
 
+	it(@"prefers libgit2's host argument and takes only the port from the URL", ^{
+		const char rawBytes[] = { 1 };
+		git_cert_hostkey cert = GTSynthesizedHostKeyCert(GIT_CERT_SSH_RAW_TYPE_RSA, rawBytes, sizeof(rawBytes), 0);
+		__block GTHostKey *received = nil;
+		GTRemoteConnectionInfo info = {};
+		info.URLString = @"[git@real.example:2222]:repo.git";
+		info.certificateCheckBlock = ^BOOL(GTHostKey *hostKey) { received = hostKey; return YES; };
+
+		GTRemoteCertificateCheckCallback(&cert.parent, 0, "real.example", &info);
+
+		expect(received.host).to(equal(@"real.example"));
+		expect(@(received.port)).to(equal(@2222));
+	});
+
 	it(@"fails with GIT_ECERTIFICATE on NO and records the host key", ^{
 		const char rawBytes[] = { 9, 9 };
 		git_cert_hostkey cert = GTSynthesizedHostKeyCert(GIT_CERT_SSH_RAW_TYPE_RSA, rawBytes, sizeof(rawBytes), 0x01);
@@ -144,6 +158,20 @@ describe(@"URL host and port parsing", ^{
 	it(@"parses ssh:// URLs with and without ports", ^{
 		expectParse(@"ssh://git@example.com:2222/owner/repo.git", @"example.com", 2222);
 		expectParse(@"ssh://example.com/owner/repo.git", @"example.com", 22);
+	});
+
+	it(@"parses bracketed scp-style forms like libgit2", ^{
+		expectParse(@"[git@host.example:2222]:repo.git", @"host.example", 2222);
+		expectParse(@"[host.example:2222]:repo.git", @"host.example", 2222);
+		expectParse(@"[git@host.example]:repo.git", @"host.example", 22);
+		expectParse(@"[::1]:repo", @"::1", 22);
+		expectParse(@"git@[::1]:repo", @"::1", 22);
+	});
+
+	it(@"falls back to port 22 for unparsable ports", ^{
+		expectParse(@"ssh://git@example.com:abc/repo.git", @"example.com", 22);
+		expectParse(@"ssh://git@example.com:22abc/repo.git", @"example.com", 22);
+		expectParse(@"[git@host.example:abc]:repo.git", @"host.example", 22);
 	});
 
 	it(@"parses bracketed IPv6 hosts", ^{
