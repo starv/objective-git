@@ -10,6 +10,7 @@
 #import "GTHostKey+Private.h"
 #import "git2/cert.h"
 #import "git2/errors.h"
+#import "QuickSpec+GTFixtures.h"
 
 static git_cert_hostkey GTSynthesizedHostKeyCert(git_cert_ssh_raw_type_t rawType, const char *rawBytes, size_t rawLength, unsigned char sha256Fill) {
 	git_cert_hostkey cert;
@@ -43,6 +44,63 @@ describe(@"GTRemoteCallbacksForOptions", ^{
 		expect(@(callbacks.certificate_check == GTRemoteCertificateCheckCallback)).to(beTrue());
 		info.URLString = @"marker";
 		expect(((GTRemoteConnectionInfo *)callbacks.payload)->URLString).to(equal(@"marker"));
+	});
+});
+
+describe(@"connection URL for host-key evidence", ^{
+	__block git_remote *remote;
+
+	beforeEach(^{
+		GTRepository *repository = self.bareFixtureRepository;
+		expect(@(git_remote_create_anonymous(&remote, repository.git_repository, "ssh://git@configured.example/x.git"))).to(equal(@0));
+	});
+
+	afterEach(^{
+		git_remote_free(remote);
+	});
+
+	NSString *override = @"ssh://git@other.example:2222/x.git";
+	NSString *pushOverride = @"ssh://git@push.example:2200/x.git";
+
+	it(@"uses the configured URLs without overrides", ^{
+		expect(GTRemoteFetchURLString(remote, nil)).to(equal(@"ssh://git@configured.example/x.git"));
+		expect(GTRemotePushURLString(remote, @{})).to(equal(@"ssh://git@configured.example/x.git"));
+	});
+
+	it(@"uses the URL override for fetch", ^{
+		expect(GTRemoteFetchURLString(remote, @{ GTRepositoryRemoteOptionsURLOverride: override })).to(equal(override));
+		// A push override does not affect fetch
+		expect(GTRemoteFetchURLString(remote, @{ GTRepositoryRemoteOptionsPushURLOverride: pushOverride })).to(equal(@"ssh://git@configured.example/x.git"));
+	});
+
+	it(@"prefers the push override for push", ^{
+		NSDictionary *options = @{ GTRepositoryRemoteOptionsURLOverride: override, GTRepositoryRemoteOptionsPushURLOverride: pushOverride };
+		expect(GTRemotePushURLString(remote, options)).to(equal(pushOverride));
+	});
+
+	it(@"uses the URL override for push when no push URL is configured", ^{
+		expect(GTRemotePushURLString(remote, @{ GTRepositoryRemoteOptionsURLOverride: override })).to(equal(override));
+	});
+
+	it(@"keeps the configured push URL over the URL override", ^{
+		git_remote_set_instance_pushurl(remote, "ssh://git@configured-push.example/x.git");
+		expect(GTRemotePushURLString(remote, @{ GTRepositoryRemoteOptionsURLOverride: override })).to(equal(@"ssh://git@configured-push.example/x.git"));
+	});
+
+	it(@"installs remote_ready only when an override is present", ^{
+		GTRemoteConnectionInfo info = {};
+		expect(@(GTRemoteCallbacksForOptions(@{}, &info).remote_ready == NULL)).to(beTrue());
+		expect(@(GTRemoteCallbacksForOptions(@{ GTRepositoryRemoteOptionsURLOverride: override }, &info).remote_ready == NULL)).to(beFalse());
+		expect(@(GTRemoteCallbacksForOptions(@{ GTRepositoryRemoteOptionsPushURLOverride: pushOverride }, &info).remote_ready == NULL)).to(beFalse());
+	});
+
+	it(@"applies the overrides to the remote instance in remote_ready", ^{
+		GTRemoteConnectionInfo info = {};
+		NSDictionary *options = @{ GTRepositoryRemoteOptionsURLOverride: override, GTRepositoryRemoteOptionsPushURLOverride: pushOverride };
+		git_remote_callbacks callbacks = GTRemoteCallbacksForOptions(options, &info);
+		expect(@(callbacks.remote_ready(remote, GIT_DIRECTION_PUSH, callbacks.payload))).to(equal(@0));
+		expect(@(git_remote_url(remote))).to(equal(override));
+		expect(@(git_remote_pushurl(remote))).to(equal(pushOverride));
 	});
 });
 

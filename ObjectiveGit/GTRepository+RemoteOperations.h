@@ -36,6 +36,17 @@ extern NSString *const GTRepositoryRemoteOptionsPushNotes;
 /// validation.
 extern NSString *const GTRepositoryRemoteOptionsCertificateCheck;
 
+/// An `NSString` URL to connect to instead of the remote's configured URL, for
+/// this operation only. It is applied to the in-memory remote just before
+/// connecting and is never written to the repository configuration. For a push
+/// it is also used when the remote has no configured push URL (and no
+/// `GTRepositoryRemoteOptionsPushURLOverride` is given).
+extern NSString *const GTRepositoryRemoteOptionsURLOverride;
+
+/// An `NSString` URL to push to instead of the remote's configured push URL,
+/// for this operation only. Never written to the repository configuration.
+extern NSString *const GTRepositoryRemoteOptionsPushURLOverride;
+
 /// An enum describing the data needed for pruning.
 /// See `git_fetch_prune_t`.
 typedef NS_ENUM(NSInteger, GTFetchPruneOption) {
@@ -57,6 +68,7 @@ typedef NS_ENUM(NSInteger, GTFetchPruneOption) {
 ///           `GTRepositoryRemoteOptionsFetchPrune`
 ///           `GTRepositoryRemoteOptionsDownloadTags`
 ///           `GTRepositoryRemoteOptionsCertificateCheck`
+///           `GTRepositoryRemoteOptionsURLOverride`
 /// error   - The error if one occurred. Can be NULL.
 /// progressBlock - Optional callback to receive fetch progress stats during the
 ///                 transfer. May be nil.
@@ -107,6 +119,8 @@ typedef NS_ENUM(NSInteger, GTFetchPruneOption) {
 ///                 Recognized options are:
 ///                 `GTRepositoryRemoteOptionsCredentialProvider`,
 ///                 `GTRepositoryRemoteOptionsCertificateCheck`,
+///                 `GTRepositoryRemoteOptionsURLOverride`,
+///                 `GTRepositoryRemoteOptionsPushURLOverride`,
 ///                 `GTRepositoryRemoteOptionsPushNotes` (to push together with notes in one push)
 /// error         - The error if one occurred. Can be NULL.
 /// progressBlock - An optional callback for monitoring progress. May be NULL.

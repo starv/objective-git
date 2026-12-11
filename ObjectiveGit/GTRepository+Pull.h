@@ -25,6 +25,7 @@ typedef void (^GTRemoteFetchTransferProgressBlock)(const git_indexer_progress *p
 ///                 `GTRepositoryRemoteOptionsCredentialProvider`
 ///                 `GTRepositoryRemoteOptionsFetchPrune`
 ///                 `GTRepositoryRemoteOptionsDownloadTags`
+///                 `GTRepositoryRemoteOptionsURLOverride`
 /// error         - The error if one occurred. Can be NULL.
 /// progressBlock - An optional callback for monitoring progress.
 ///

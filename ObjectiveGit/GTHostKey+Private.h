@@ -26,13 +26,16 @@ typedef struct {
 	__strong GTRemoteCertificateCheckBlock _Nullable certificateCheckBlock;
 	/// The URL the operation connects to, used to derive host and port.
 	__strong NSString * _Nullable URLString;
+	/// Per-operation overrides applied by `remote_ready`; nil unless supplied.
+	__strong NSString * _Nullable URLOverride;
+	__strong NSString * _Nullable pushURLOverride;
 	/// Set by the certificate check when the block rejects a host key.
 	__strong GTHostKey * _Nullable rejectedHostKey;
 } GTRemoteConnectionInfo;
 
 /// Builds the remote callbacks shared by fetch and push for the given options.
-/// `credentials` and `certificate_check` are only installed when the matching
-/// option is present; `payload` points at `info`.
+/// `credentials`, `certificate_check` and `remote_ready` are only installed when
+/// the matching option is present; `payload` points at `info`.
 git_remote_callbacks GTRemoteCallbacksForOptions(NSDictionary * _Nullable options, GTRemoteConnectionInfo *info);
 
 /// The libgit2 `certificate_check` trampoline. Returns `GIT_PASSTHROUGH` for
@@ -40,11 +43,15 @@ git_remote_callbacks GTRemoteCallbacksForOptions(NSDictionary * _Nullable option
 /// `GIT_ECERTIFICATE` when it rejects it (or no block is set).
 int GTRemoteCertificateCheckCallback(git_cert *cert, int valid, const char *host, void *payload);
 
-/// The URL a fetch (or pull) connects to.
-NSString * _Nullable GTRemoteFetchURLString(git_remote *remote);
+/// The URL a fetch (or pull) connects to: `GTRepositoryRemoteOptionsURLOverride`
+/// if present, else the remote's URL.
+NSString * _Nullable GTRemoteFetchURLString(git_remote *remote, NSDictionary * _Nullable options);
 
-/// The URL a push connects to: the push URL, falling back to the URL.
-NSString * _Nullable GTRemotePushURLString(git_remote *remote);
+/// The URL a push connects to, matching what libgit2 uses after `remote_ready`
+/// has applied the overrides: `GTRepositoryRemoteOptionsPushURLOverride`, else
+/// `GTRepositoryRemoteOptionsURLOverride` when the remote has no configured
+/// push URL, else the configured push URL, else the remote's URL.
+NSString * _Nullable GTRemotePushURLString(git_remote *remote, NSDictionary * _Nullable options);
 
 /// The OpenSSH name for a raw host key type, or `unknown`.
 NSString *GTHostKeyTypeNameForRawType(git_cert_ssh_raw_type_t rawType);

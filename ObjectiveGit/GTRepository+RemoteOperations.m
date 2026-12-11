@@ -32,6 +32,8 @@ NSString *const GTRepositoryRemoteOptionsFetchPrune = @"GTRepositoryRemoteOption
 NSString *const GTRepositoryRemoteOptionsDownloadTags = @"GTRepositoryRemoteOptionsDownloadTags";
 NSString *const GTRepositoryRemoteOptionsPushNotes = @"GTRepositoryRemoteOptionsPushNotes";
 NSString *const GTRepositoryRemoteOptionsCertificateCheck = @"GTRepositoryRemoteOptionsCertificateCheck";
+NSString *const GTRepositoryRemoteOptionsURLOverride = @"GTRepositoryRemoteOptionsURLOverride";
+NSString *const GTRepositoryRemoteOptionsPushURLOverride = @"GTRepositoryRemoteOptionsPushURLOverride";
 
 @implementation GTRepository (RemoteOperations)
 
@@ -78,7 +80,7 @@ static NSError *GTRemoteErrorByAttachingStopReason(NSError *error, GTRemoteConne
 		.credProvider = {credProvider},
 		.direction = GIT_DIRECTION_FETCH,
 		.fetchProgressBlock = progressBlock,
-		.URLString = GTRemoteFetchURLString(remote.git_remote),
+		.URLString = GTRemoteFetchURLString(remote.git_remote, options),
 	};
 	git_remote_callbacks remote_callbacks = GTRemoteCallbacksForOptions(options, &connectionInfo);
 	remote_callbacks.transfer_progress = GTRemoteFetchTransferProgressCallback;
@@ -268,7 +270,7 @@ int GTFetchHeadEntriesCallback(const char *ref_name, const char *remote_url, con
 		.credProvider = { .credProvider = credProvider },
 		.direction = GIT_DIRECTION_PUSH,
 		.pushProgressBlock = progressBlock,
-		.URLString = GTRemotePushURLString(remote.git_remote),
+		.URLString = GTRemotePushURLString(remote.git_remote, options),
 	};
 
 	git_remote_callbacks remote_callbacks = GTRemoteCallbacksForOptions(options, &connectionInfo);

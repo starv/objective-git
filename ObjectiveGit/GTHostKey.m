@@ -162,13 +162,34 @@ void GTHostKeyParseHostAndPort(NSString *URLString, NSString **host, NSInteger *
 	GTHostKeyParseSCPHostAndPort(URLString, host, port);
 }
 
-NSString *GTRemoteFetchURLString(git_remote *remote) {
+static NSString *GTRemoteStringOption(NSDictionary *options, NSString *key) {
+	id value = options[key];
+	return ([value isKindOfClass:NSString.class] && [value length] > 0) ? value : nil;
+}
+
+NSString *GTRemoteFetchURLString(git_remote *remote, NSDictionary *options) {
+	NSString *override = GTRemoteStringOption(options, GTRepositoryRemoteOptionsURLOverride);
+	if (override != nil) return override;
+
 	const char *url = git_remote_url(remote);
 	return url != NULL ? @(url) : nil;
 }
 
-NSString *GTRemotePushURLString(git_remote *remote) {
-	const char *url = git_remote_pushurl(remote) ?: git_remote_url(remote);
+NSString *GTRemotePushURLString(git_remote *remote, NSDictionary *options) {
+	// Mirrors libgit2: a push connects to the instance push URL if set, else
+	// the instance URL. `remote_ready` sets the instance push URL from the push
+	// override and the instance URL from the URL override, so a URL override
+	// only wins over the configured push URL when none is configured.
+	NSString *pushOverride = GTRemoteStringOption(options, GTRepositoryRemoteOptionsPushURLOverride);
+	if (pushOverride != nil) return pushOverride;
+
+	const char *configuredPushURL = git_remote_pushurl(remote);
+	if (configuredPushURL != NULL) return @(configuredPushURL);
+
+	NSString *override = GTRemoteStringOption(options, GTRepositoryRemoteOptionsURLOverride);
+	if (override != nil) return override;
+
+	const char *url = git_remote_url(remote);
 	return url != NULL ? @(url) : nil;
 }
 
@@ -207,6 +228,23 @@ int GTRemoteCertificateCheckCallback(git_cert *cert, int valid, const char *host
 	return GIT_ECERTIFICATE;
 }
 
+static int GTRemoteReadyCallback(git_remote *remote, int direction, void *payload) {
+	GTRemoteConnectionInfo *info = payload;
+	if (info == NULL) return 0;
+
+	if (info->URLOverride != nil) {
+		int gitError = git_remote_set_instance_url(remote, info->URLOverride.UTF8String);
+		if (gitError != GIT_OK) return gitError;
+	}
+
+	if (direction == GIT_DIRECTION_PUSH && info->pushURLOverride != nil) {
+		int gitError = git_remote_set_instance_pushurl(remote, info->pushURLOverride.UTF8String);
+		if (gitError != GIT_OK) return gitError;
+	}
+
+	return 0;
+}
+
 git_remote_callbacks GTRemoteCallbacksForOptions(NSDictionary *options, GTRemoteConnectionInfo *info) {
 	git_remote_callbacks callbacks = GIT_REMOTE_CALLBACKS_INIT;
 	callbacks.credentials = (info->credProvider.credProvider != nil ? GTCredentialAcquireCallback : NULL);
@@ -215,6 +253,12 @@ git_remote_callbacks GTRemoteCallbacksForOptions(NSDictionary *options, GTRemote
 	if (checkBlock != nil) {
 		info->certificateCheckBlock = checkBlock;
 		callbacks.certificate_check = GTRemoteCertificateCheckCallback;
+	}
+
+	info->URLOverride = GTRemoteStringOption(options, GTRepositoryRemoteOptionsURLOverride);
+	info->pushURLOverride = GTRemoteStringOption(options, GTRepositoryRemoteOptionsPushURLOverride);
+	if (info->URLOverride != nil || info->pushURLOverride != nil) {
+		callbacks.remote_ready = GTRemoteReadyCallback;
 	}
 
 	callbacks.payload = info;
