@@ -27,6 +27,8 @@
 
 typedef struct {
 	__unsafe_unretained GTCredentialProvider *credProvider;
+	// Set by `GTCredentialAcquireCallback` when the provider declines and gives a reason.
+	__strong NSError *stopReason;
 } GTCredentialAcquireCallbackInfo;
 
 int GTCredentialAcquireCallback(git_credential **cred, const char *url, const char *username_from_url, unsigned int allowed_types, void *payload);

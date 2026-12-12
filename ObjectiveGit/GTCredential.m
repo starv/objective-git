@@ -15,8 +15,13 @@
 
 typedef GTCredential *(^GTCredentialProviderBlock)(GTCredentialType allowedTypes, NSString *URL, NSString *userName);
 
+NSString * const GTCredentialStopReasonErrorKey = @"GTCredentialStopReasonErrorKey";
+
+typedef GTCredential *(^GTCredentialTypesProviderBlock)(GTCredentialTypes allowedTypes, NSString *URL, NSString *userName, NSError **stopReason);
+
 @interface GTCredentialProvider ()
 @property (nonatomic, readonly, copy) GTCredentialProviderBlock credBlock;
+@property (nonatomic, readonly, copy) GTCredentialTypesProviderBlock typesBlock;
 @end
 
 @implementation GTCredentialProvider
@@ -29,6 +34,24 @@ typedef GTCredential *(^GTCredentialProviderBlock)(GTCredentialType allowedTypes
 	provider->_credBlock = [credentialBlock copy];
 
 	return provider;
+}
+
++ (instancetype)providerWithTypesBlock:(GTCredentialTypesProviderBlock)credentialBlock {
+	NSParameterAssert(credentialBlock != nil);
+
+	GTCredentialProvider *provider = [[self alloc] init];
+
+	provider->_typesBlock = [credentialBlock copy];
+
+	return provider;
+}
+
+- (GTCredential *)credentialForTypes:(GTCredentialTypes)types URL:(NSString *)URL userName:(NSString *)userName stopReason:(NSError **)stopReason {
+	if (self.typesBlock != nil) {
+		return self.typesBlock(types, URL, userName, stopReason);
+	}
+
+	return [self credentialForType:(GTCredentialType)types URL:URL userName:userName];
 }
 
 - (GTCredential *)credentialForType:(GTCredentialType)type URL:(NSString *)URL userName:(NSString *)userName {
@@ -50,6 +73,17 @@ typedef GTCredential *(^GTCredentialProviderBlock)(GTCredentialType allowedTypes
 	int gitError = git_credential_userpass_plaintext_new(&cred, userName.UTF8String, password.UTF8String);
 	if (gitError != GIT_OK) {
 		if (error) *error = [NSError git_errorFor:gitError description:@"Failed to create credentials object" failureReason:@"There was an error creating a credential object for username %@.", userName];
+		return nil;
+	}
+
+	return [[self alloc] initWithGitCred:cred];
+}
+
++ (instancetype)credentialWithUserName:(NSString *)userName error:(NSError **)error {
+	git_credential *cred;
+	int gitError = git_credential_username_new(&cred, userName.UTF8String);
+	if (gitError != GIT_OK) {
+		if (error) *error = [NSError git_errorFor:gitError description:@"Failed to create credentials object" failureReason:@"There was an error creating a username credential object for username %@.", userName];
 		return nil;
 	}
 
@@ -113,10 +147,12 @@ int GTCredentialAcquireCallback(git_credential **git_cred, const char *url, cons
 	NSString *URL = (url != NULL ? @(url) : @"");
 	NSString *userName = (username_from_url != NULL ? @(username_from_url) : nil);
 
-	GTCredential *cred = [provider credentialForType:(GTCredentialType)allowed_types URL:URL userName:userName];
+	NSError *stopReason = nil;
+	GTCredential *cred = [provider credentialForTypes:(GTCredentialTypes)allowed_types URL:URL userName:userName stopReason:&stopReason];
 	if (cred == nil) {
-		git_error_set_str(GIT_EUSER, "GTCredentialProvider failed to provide credentials.");
-		return GIT_ERROR;
+		info->stopReason = stopReason;
+		git_error_set_str(GIT_ERROR_CALLBACK, "GTCredentialProvider failed to provide credentials.");
+		return GIT_EUSER;
 	}
 
 	*git_cred = cred.git_cred;

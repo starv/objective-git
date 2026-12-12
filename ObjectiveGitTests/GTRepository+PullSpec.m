@@ -69,6 +69,32 @@ describe(@"pull", ^{
 			error = NULL;
 		});
 
+		it(@"fetches from the override URL without touching config", ^{
+			// A second repo (B) cloned from the remote, with an extra commit
+			NSURL *otherRepoURL = [remoteRepoURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"other_remote_repo"];
+			GTRepository *otherRepo = [GTRepository cloneFromURL:remoteRepoURL toWorkingDirectory:otherRepoURL options:nil error:&error transferProgressBlock:NULL];
+			expect(error).to(beNil());
+			expect(otherRepo).notTo(beNil());
+			GTCommit *extraCommit = createCommitInRepository(@"Override commit", [@"override" dataUsingEncoding:NSUTF8StringEncoding], @"override.txt", otherRepo);
+			expect(extraCommit).notTo(beNil());
+
+			NSString *originalURL = remote.URLString;
+			NSDictionary *options = @{ GTRepositoryRemoteOptionsURLOverride: otherRepoURL.absoluteString };
+			BOOL result = [localRepo fetchRemote:remote withOptions:options error:&error progress:NULL];
+			expect(error).to(beNil());
+			expect(@(result)).to(beTruthy());
+
+			GTReference *trackingReference = [localRepo lookUpReferenceWithName:@"refs/remotes/origin/master" error:&error];
+			expect(error).to(beNil());
+			expect(trackingReference.targetOID).to(equal(extraCommit.OID));
+
+			GTConfiguration *configuration = [localRepo configurationWithError:&error];
+			expect([configuration stringForKey:@"remote.origin.url"]).to(equal(originalURL));
+			expect([configuration stringForKey:@"remote.origin.pushurl"]).to(beNil());
+
+			[NSFileManager.defaultManager removeItemAtURL:otherRepoURL error:NULL];
+		});
+
 		context(@"when the local and remote branches are in sync", ^{
 			it(@"should pull no commits", ^{
 				GTBranch *masterBranch = localBranchWithName(@"master", localRepo);

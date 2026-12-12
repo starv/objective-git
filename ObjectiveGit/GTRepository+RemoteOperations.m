@@ -11,6 +11,8 @@
 #import "EXTScope.h"
 #import "GTCredential.h"
 #import "GTCredential+Private.h"
+#import "GTHostKey.h"
+#import "GTHostKey+Private.h"
 #import "GTFetchHeadEntry.h"
 #import "GTOID.h"
 #import "GTRemote.h"
@@ -29,21 +31,14 @@ NSString *const GTRepositoryRemoteOptionsCredentialProvider = @"GTRepositoryRemo
 NSString *const GTRepositoryRemoteOptionsFetchPrune = @"GTRepositoryRemoteOptionsFetchPrune";
 NSString *const GTRepositoryRemoteOptionsDownloadTags = @"GTRepositoryRemoteOptionsDownloadTags";
 NSString *const GTRepositoryRemoteOptionsPushNotes = @"GTRepositoryRemoteOptionsPushNotes";
-
-typedef void (^GTRemoteFetchTransferProgressBlock)(const git_indexer_progress *stats, BOOL *stop);
-typedef void (^GTRemotePushTransferProgressBlock)(unsigned int current, unsigned int total, size_t bytes, BOOL *stop);
+NSString *const GTRepositoryRemoteOptionsCertificateCheck = @"GTRepositoryRemoteOptionsCertificateCheck";
+NSString *const GTRepositoryRemoteOptionsURLOverride = @"GTRepositoryRemoteOptionsURLOverride";
+NSString *const GTRepositoryRemoteOptionsPushURLOverride = @"GTRepositoryRemoteOptionsPushURLOverride";
 
 @implementation GTRepository (RemoteOperations)
 
 #pragma mark -
 #pragma mark Common Remote code
-
-typedef struct {
-	GTCredentialAcquireCallbackInfo credProvider;
-	__unsafe_unretained GTRemoteFetchTransferProgressBlock fetchProgressBlock;
-	__unsafe_unretained GTRemotePushTransferProgressBlock pushProgressBlock;
-	git_direction direction;
-} GTRemoteConnectionInfo;
 
 int GTRemoteFetchTransferProgressCallback(const git_indexer_progress *stats, void *payload) {
 	GTRemoteConnectionInfo *info = payload;
@@ -67,6 +62,15 @@ int GTRemotePushTransferProgressCallback(unsigned int current, unsigned int tota
 	return (stop == YES ? GIT_EUSER : 0);
 }
 
+static NSError *GTRemoteErrorByAttachingStopReason(NSError *error, GTRemoteConnectionInfo *info) {
+	if (info->credProvider.stopReason == nil && info->rejectedHostKey == nil) return error;
+
+	NSMutableDictionary *userInfo = [error.userInfo mutableCopy] ?: [NSMutableDictionary dictionary];
+	if (info->credProvider.stopReason != nil) userInfo[GTCredentialStopReasonErrorKey] = info->credProvider.stopReason;
+	if (info->rejectedHostKey != nil) userInfo[GTHostKeyErrorKey] = info->rejectedHostKey;
+	return [NSError errorWithDomain:error.domain code:error.code userInfo:userInfo];
+}
+
 #pragma mark - Fetch
 
 - (BOOL)fetchRemote:(GTRemote *)remote withOptions:(NSDictionary *)options error:(NSError **)error progress:(GTRemoteFetchTransferProgressBlock)progressBlock {
@@ -76,13 +80,10 @@ int GTRemotePushTransferProgressCallback(unsigned int current, unsigned int tota
 		.credProvider = {credProvider},
 		.direction = GIT_DIRECTION_FETCH,
 		.fetchProgressBlock = progressBlock,
+		.URLString = GTRemoteFetchURLString(remote.git_remote, options),
 	};
-	git_remote_callbacks remote_callbacks = {
-		.version = GIT_REMOTE_CALLBACKS_VERSION,
-		.credentials = (credProvider != nil ? GTCredentialAcquireCallback : NULL),
-		.transfer_progress = GTRemoteFetchTransferProgressCallback,
-		.payload = &connectionInfo,
-	};
+	git_remote_callbacks remote_callbacks = GTRemoteCallbacksForOptions(options, &connectionInfo);
+	remote_callbacks.transfer_progress = GTRemoteFetchTransferProgressCallback;
 
 	git_fetch_options fetchOptions = GIT_FETCH_OPTIONS_INIT;
 	fetchOptions.callbacks = remote_callbacks;
@@ -104,7 +105,7 @@ int GTRemotePushTransferProgressCallback(unsigned int current, unsigned int tota
 
 	gitError = git_remote_fetch(remote.git_remote, &refspecs, &fetchOptions, reflog_message.UTF8String);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Failed to fetch from remote"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Failed to fetch from remote"], &connectionInfo);
 		return NO;
 	}
 
@@ -269,16 +270,15 @@ int GTFetchHeadEntriesCallback(const char *ref_name, const char *remote_url, con
 		.credProvider = { .credProvider = credProvider },
 		.direction = GIT_DIRECTION_PUSH,
 		.pushProgressBlock = progressBlock,
+		.URLString = GTRemotePushURLString(remote.git_remote, options),
 	};
 
-	git_remote_callbacks remote_callbacks = GIT_REMOTE_CALLBACKS_INIT;
-	remote_callbacks.credentials = (credProvider != nil ? GTCredentialAcquireCallback : NULL);
+	git_remote_callbacks remote_callbacks = GTRemoteCallbacksForOptions(options, &connectionInfo);
 	remote_callbacks.push_transfer_progress = GTRemotePushTransferProgressCallback;
-	remote_callbacks.payload = &connectionInfo;
 
 	gitError = git_remote_connect(remote.git_remote, GIT_DIRECTION_PUSH, &remote_callbacks, NULL, NULL);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Failed to connect remote"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Failed to connect remote"], &connectionInfo);
 		return NO;
 	}
 	@onExit {
@@ -299,7 +299,7 @@ int GTFetchHeadEntriesCallback(const char *ref_name, const char *remote_url, con
 
 	gitError = git_remote_upload(remote.git_remote, &git_refspecs, &push_options);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Push upload to remote failed"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Push upload to remote failed"], &connectionInfo);
 		return NO;
 	}
 
@@ -310,7 +310,7 @@ int GTFetchHeadEntriesCallback(const char *ref_name, const char *remote_url, con
 
 	gitError = git_remote_update_tips(remote.git_remote, &remote_callbacks, update_fetchhead, download_tags, reflog_message.UTF8String);
 	if (gitError != GIT_OK) {
-		if (error != NULL) *error = [NSError git_errorFor:gitError description:@"Update tips failed"];
+		if (error != NULL) *error = GTRemoteErrorByAttachingStopReason([NSError git_errorFor:gitError description:@"Update tips failed"], &connectionInfo);
 		return NO;
 	}
 

@@ -152,6 +152,54 @@ describe(@"pushing", ^{
 			expect(fileData.content).to(equal(testData));
 		});
 
+		it(@"pushes to the override URLs without touching config", ^{
+			// A second bare repo (B) to receive the push
+			NSURL *otherRepoURL = [remoteRepoURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"other_push_target.git"];
+			GTRepository *otherRepo = [GTRepository cloneFromURL:remoteRepoURL toWorkingDirectory:otherRepoURL options:@{ GTRepositoryCloneOptionsBare: @1 } error:&error transferProgressBlock:NULL];
+			expect(error).to(beNil());
+			expect(otherRepo).notTo(beNil());
+
+			GTCommit *testCommit = createCommitInRepository(@"Override push", [@"Test" dataUsingEncoding:NSUTF8StringEncoding], @"test.txt", localRepo);
+			expect(testCommit).notTo(beNil());
+			GTBranch *masterBranch = localBranchWithName(@"master", localRepo);
+
+			NSString *originalURL = remote.URLString;
+			// libgit2's local transport pushes to the instance URL and ignores the push URL, so both
+			// overrides are given; the remote_ready spec covers the push URL being applied on its own.
+			NSDictionary *options = @{ GTRepositoryRemoteOptionsURLOverride: otherRepoURL.absoluteString, GTRepositoryRemoteOptionsPushURLOverride: otherRepoURL.absoluteString };
+			BOOL result = [localRepo pushBranch:masterBranch toRemote:remote withOptions:options error:&error progress:NULL];
+			expect(error).to(beNil());
+			expect(@(result)).to(beTruthy());
+
+			// The override received the commit; the configured remote did not
+			expect([otherRepo lookUpObjectByOID:testCommit.OID objectType:GTObjectTypeCommit error:NULL]).notTo(beNil());
+			expect([remoteRepo lookUpObjectByOID:testCommit.OID objectType:GTObjectTypeCommit error:NULL]).to(beNil());
+
+			GTConfiguration *configuration = [localRepo configurationWithError:&error];
+			expect([configuration stringForKey:@"remote.origin.url"]).to(equal(originalURL));
+			expect([configuration stringForKey:@"remote.origin.pushurl"]).to(beNil());
+
+			[NSFileManager.defaultManager removeItemAtURL:otherRepoURL error:NULL];
+		});
+
+		it(@"pushes to the URL override when no push URL is configured", ^{
+			NSURL *otherRepoURL = [remoteRepoURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"other_push_target2.git"];
+			GTRepository *otherRepo = [GTRepository cloneFromURL:remoteRepoURL toWorkingDirectory:otherRepoURL options:@{ GTRepositoryCloneOptionsBare: @1 } error:&error transferProgressBlock:NULL];
+			expect(otherRepo).notTo(beNil());
+
+			GTCommit *testCommit = createCommitInRepository(@"Override push 2", [@"Test" dataUsingEncoding:NSUTF8StringEncoding], @"test.txt", localRepo);
+			GTBranch *masterBranch = localBranchWithName(@"master", localRepo);
+
+			NSDictionary *options = @{ GTRepositoryRemoteOptionsURLOverride: otherRepoURL.absoluteString };
+			BOOL result = [localRepo pushBranch:masterBranch toRemote:remote withOptions:options error:&error progress:NULL];
+			expect(error).to(beNil());
+			expect(@(result)).to(beTruthy());
+			expect([otherRepo lookUpObjectByOID:testCommit.OID objectType:GTObjectTypeCommit error:NULL]).notTo(beNil());
+			expect([remoteRepo lookUpObjectByOID:testCommit.OID objectType:GTObjectTypeCommit error:NULL]).to(beNil());
+
+			[NSFileManager.defaultManager removeItemAtURL:otherRepoURL error:NULL];
+		});
+
 		it(@"can push two branches", ^{
 			// refs/heads/master on local
 			GTBranch *branch1 = localBranchWithName(@"master", localRepo);
